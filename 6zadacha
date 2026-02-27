@@ -1,0 +1,212 @@
+#include <opencv2/opencv.hpp>
+#include <iostream>
+#include <vector>
+
+using namespace cv;
+using namespace std;
+
+// Глобальные переменные для трекбаров (задание 6)
+int lowH1 = 100, highH1 = 140; // Синий
+int lowS1 = 50, highS1 = 255;
+int lowV1 = 50, highV1 = 255;
+
+int lowH2 = 40, highH2 = 80;  // Зеленый
+int lowS2 = 50, highS2 = 255;
+int lowV2 = 50, highV2 = 255;
+
+int lowH3 = 0, highH3 = 20;   // Красный (первый диапазон)
+int lowS3 = 50, highS3 = 255;
+int lowV3 = 50, highV3 = 255;
+
+Mat frame, hsv, mask1, mask2, mask3, result1, result2, result3;
+
+// Функция для отрисовки гистограммы (задание 5)
+Mat drawHistogram(const Mat& hsvImage) {
+    vector<Mat> hsvChannels;
+    split(hsvImage, hsvChannels);
+    
+    float range[] = {0, 180};
+    const float* histRange = {range};
+    int histSize = 180;
+    Mat hist;
+    calcHist(&hsvChannels[0], 1, 0, Mat(), hist, 1, &histSize, &histRange);
+    
+    normalize(hist, hist, 0, 400, NORM_MINMAX);
+    
+    int histWidth = 512;
+    int histHeight = 400;
+    Mat histImage(histHeight, histWidth, CV_8UC3, Scalar(0, 0, 0));
+    
+    // Рисуем гистограмму
+    for(int i = 1; i < histSize; i++) {
+        line(histImage,
+             Point(2*(i-1), histHeight - cvRound(hist.at<float>(i-1))),
+             Point(2*i, histHeight - cvRound(hist.at<float>(i))),
+             Scalar(255, 255, 255), 2);
+    }
+    
+    // Добавляем цветную шкалу внизу для ориентации
+    for(int i = 0; i < histWidth; i++) {
+        int h = i * 180 / histWidth;
+        Vec3b color;
+        if(h < 30) color = Vec3b(0, 0, 255); // красный
+        else if(h < 60) color = Vec3b(0, 255, 255); // желтый
+        else if(h < 90) color = Vec3b(0, 255, 0); // зеленый
+        else if(h < 120) color = Vec3b(255, 255, 0); // голубой
+        else if(h < 150) color = Vec3b(255, 0, 0); // синий
+        else color = Vec3b(255, 0, 255); // фиолетовый
+        
+        rectangle(histImage, Point(i, histHeight-20), Point(i+1, histHeight-5), 
+                  Scalar(color[0], color[1], color[2]), FILLED);
+    }
+    
+    // Добавляем подписи
+    putText(histImage, "0", Point(5, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    putText(histImage, "30", Point(85, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    putText(histImage, "60", Point(170, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    putText(histImage, "90", Point(255, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    putText(histImage, "120", Point(340, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    putText(histImage, "150", Point(425, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    putText(histImage, "179", Point(500, histHeight-25), FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255,255,255));
+    
+    return histImage;
+}
+
+// Функция обновления для трекбаров
+void onTrackbar(int, void*) {
+    if(frame.empty()) return;
+    
+    // Конвертируем в HSV
+    cvtColor(frame, hsv, COLOR_BGR2HSV);
+    
+    // Создаем маски для трех цветов
+    inRange(hsv, Scalar(lowH1, lowS1, lowV1), Scalar(highH1, highS1, highV1), mask1);
+    inRange(hsv, Scalar(lowH2, lowS2, lowV2), Scalar(highH2, highS2, highV2), mask2);
+    
+    // Для красного цвета нужны два диапазона (он "разорван" в HSV)
+    Mat mask3_low, mask3_high;
+    inRange(hsv, Scalar(0, lowS3, lowV3), Scalar(highH3, highS3, highV3), mask3_low);
+    inRange(hsv, Scalar(160, lowS3, lowV3), Scalar(179, highS3, highV3), mask3_high);
+    bitwise_or(mask3_low, mask3_high, mask3);
+    
+    // Применяем маски
+    bitwise_and(frame, frame, result1, mask1);
+    bitwise_and(frame, frame, result2, mask2);
+    bitwise_and(frame, frame, result3, mask3);
+    
+    // Показываем результаты
+    imshow("Маска 1 (Синий)", mask1);
+    imshow("Результат 1 (Синий)", result1);
+    imshow("Маска 2 (Зеленый)", mask2);
+    imshow("Результат 2 (Зеленый)", result2);
+    imshow("Маска 3 (Красный)", mask3);
+    imshow("Результат 3 (Красный)", result3);
+}
+
+int main() {
+    VideoCapture cap(0);
+    if (!cap.isOpened()) {
+        cerr << "Ошибка открытия камеры" << endl;
+        return -1;
+    }
+    
+    // Создаем окна
+    namedWindow("Оригинал", WINDOW_NORMAL);
+    namedWindow("Гистограмма H", WINDOW_NORMAL);
+    namedWindow("Настройки HSV", WINDOW_NORMAL);
+    namedWindow("Маска 1 (Синий)", WINDOW_NORMAL);
+    namedWindow("Результат 1 (Синий)", WINDOW_NORMAL);
+    namedWindow("Маска 2 (Зеленый)", WINDOW_NORMAL);
+    namedWindow("Результат 2 (Зеленый)", WINDOW_NORMAL);
+    namedWindow("Маска 3 (Красный)", WINDOW_NORMAL);
+    namedWindow("Результат 3 (Красный)", WINDOW_NORMAL);
+    
+    // Устанавливаем размер окон
+    resizeWindow("Оригинал", 640, 480);
+    resizeWindow("Гистограмма H", 640, 480);
+    resizeWindow("Настройки HSV", 400, 700);
+    
+    // Располагаем окна (опционально)
+    moveWindow("Оригинал", 50, 50);
+    moveWindow("Гистограмма H", 700, 50);
+    moveWindow("Настройки HSV", 1350, 50);
+    moveWindow("Маска 1 (Синий)", 50, 550);
+    moveWindow("Результат 1 (Синий)", 400, 550);
+    moveWindow("Маска 2 (Зеленый)", 750, 550);
+    moveWindow("Результат 2 (Зеленый)", 1100, 550);
+    moveWindow("Маска 3 (Красный)", 50, 1050);
+    moveWindow("Результат 3 (Красный)", 400, 1050);
+    
+    // Создаем трекбары для первого цвета (синий)
+    createTrackbar("Low H1 (Синий)", "Настройки", &lowH1, 179, onTrackbar);
+    createTrackbar("High H1 (Синий)", "Настройки", &highH1, 179, onTrackbar);
+    createTrackbar("Low S1", "Настройки", &lowS1, 255, onTrackbar);
+    createTrackbar("High S1", "Настройки", &highS1, 255, onTrackbar);
+    createTrackbar("Low V1", "Настройки", &lowV1, 255, onTrackbar);
+    createTrackbar("High V1", "Настройки", &highV1, 255, onTrackbar);
+    
+    // Трекбары для второго цвета (зеленый)
+    createTrackbar("Low H2 (Зеленый)", "Настройки", &lowH2, 179, onTrackbar);
+    createTrackbar("High H2 (Зеленый)", "Настройки", &highH2, 179, onTrackbar);
+    createTrackbar("Low S2", "Настройки", &lowS2, 255, onTrackbar);
+    createTrackbar("High S2", "Настройки", &highS2, 255, onTrackbar);
+    createTrackbar("Low V2", "Настройки", &lowV2, 255, onTrackbar);
+    createTrackbar("High V2", "Настройки", &highV2, 255, onTrackbar);
+    
+    // Трекбары для третьего цвета (красный)
+    createTrackbar("Low H3 (Красный)", "Настройки", &lowH3, 179, onTrackbar);
+    createTrackbar("High H3 (Красный)", "Настройки", &highH3, 179, onTrackbar);
+    createTrackbar("Low S3", "Настройки", &lowS3, 255, onTrackbar);
+    createTrackbar("High S3", "Настройки", &highS3, 255, onTrackbar);
+    createTrackbar("Low V3", "Настройки", &lowV3, 255, onTrackbar);
+    createTrackbar("High V3", "Настройки", &highV3, 255, onTrackbar);
+    
+    cout << "=== ЗАДАНИЕ 5: ГИСТОГРАММА H КАНАЛА ===" << endl;
+    cout << "Гистограмма показывает распределение оттенков" << endl;
+    
+    cout << "\n=== ЗАДАНИЕ 6: СЕГМЕНТАЦИЯ 3 ЦВЕТОВ ===" << endl;
+    cout << "Настройте ползунки для оптимального выделения:" << endl;
+    cout << "\nСиний: H=100-140, S=50-255, V=50-255" << endl;
+    cout << "Зеленый: H=40-80, S=50-255, V=50-255" << endl;
+    cout << "Красный: H=0-20 и 160-179, S=50-255, V=50-255" << endl;
+    cout << "\nНажмите 's' для сохранения текущих диапазонов" << endl;
+    cout << "Нажмите 'q' для выхода" << endl;
+    
+    // Инициализируем отображение
+    onTrackbar(0, 0);
+    
+    while(true) {
+        cap >> frame;
+        if(frame.empty()) break;
+        
+        // Показываем оригинал и гистограмму
+        imshow("Оригинал", frame);
+        
+        cvtColor(frame, hsv, COLOR_BGR2HSV);
+        imshow("Гистограмма H", drawHistogram(hsv));
+        
+        // Обновляем маски и результаты
+        onTrackbar(0, 0);
+        
+        int key = waitKey(30);
+        
+        if(key == 'q') break;
+        else if(key == 's') {
+            // Сохраняем оптимальные диапазоны
+            cout << "\n=== ОПТИМАЛЬНЫЕ ДИАПАЗОНЫ HSV ===" << endl;
+            cout << "Синий: H=" << lowH1 << "-" << highH1 
+                 << ", S=" << lowS1 << "-" << highS1 
+                 << ", V=" << lowV1 << "-" << highV1 << endl;
+            cout << "Зеленый: H=" << lowH2 << "-" << highH2 
+                 << ", S=" << lowS2 << "-" << highS2 
+                 << ", V=" << lowV2 << "-" << highV2 << endl;
+            cout << "Красный: H=0-" << highH3 << " и 160-179"
+                 << ", S=" << lowS3 << "-" << highS3 
+                 << ", V=" << lowV3 << "-" << highV3 << endl;
+        }
+    }
+    
+    cap.release();
+    destroyAllWindows();
+    return 0;
+}
