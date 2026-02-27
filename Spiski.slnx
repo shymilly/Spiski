@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="Spiski.vcxproj" Id="ea3e8bc1-0ba6-44d2-ab77-065c056e7475" />
+</Solution>
